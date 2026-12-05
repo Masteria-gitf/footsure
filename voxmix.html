@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoxMix – Studio de mixage vocal</title>
+<style>
+:root{--bg:#0b0b14;--card:#161626;--ink:#f2f2f7;--mut:#9a9ab3;--acc:#ff4fa3;--ok:#22c55e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0 auto;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;padding:14px;max-width:560px}
+h1{font-size:24px;margin:6px 0 2px}p.s{color:var(--mut);margin:0 0 12px;font-size:13px}
+.card{background:var(--card);border-radius:14px;margin:10px 0;overflow:hidden}
+.hd{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;font-size:20px;cursor:pointer}
+.bd{display:none;padding:0 16px 12px}.open .bd{display:block}
+.row{margin:10px 0;font-size:14px;color:var(--mut)}.row span{display:flex;justify-content:space-between;margin-bottom:4px}.row em{color:var(--ink);font-style:normal}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select{width:100%;padding:9px;background:#22223a;color:var(--ink);border:0;border-radius:8px;font-size:15px}
+.sw{position:relative;width:52px;height:30px;flex:none}.sw input{opacity:0;width:100%;height:100%;position:absolute;margin:0;z-index:1}
+.sw i{position:absolute;inset:0;background:#3a3a4c;border-radius:15px;transition:.2s}
+.sw i:after{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+.sw input:checked+i{background:var(--ok)}.sw input:checked+i:after{left:25px}
+button{font:inherit;color:#fff;background:var(--acc);border:0;border-radius:12px;padding:13px 16px;font-weight:600}
+button.g{background:#2a2a42}.bar{display:flex;gap:8px;margin:8px 0}.bar button{flex:1}
+#st{color:var(--acc);font-size:14px;min-height:20px;margin:4px 0}
+#fn{color:var(--mut);font-size:13px;margin:6px 0;word-break:break-all}
+</style></head><body>
+<h1>🎚️ VoxMix</h1>
+<p class="s">Autotune · EQ · Compressor · De-esser · Reverb · Delay</p>
+<input type="file" id="f" accept="audio/*,video/*" hidden>
+<button style="width:100%" onclick="f.click()">📂 Choisir un son</button>
+<div id="fn">Aucun fichier</div>
+<div class="bar"><button id="pl" onclick="tp()">▶ Lire</button><button id="ab" class="g" onclick="tb()">Mixé</button></div>
+<input type="range" id="sk" min="0" max="1" step="0.01" value="0" style="width:100%"><div id="tm" style="font-size:13px;color:var(--mut);text-align:right">0:00 / 0:00</div>
+<div id="st"></div>
+<div id="fx"></div>
+<div class="card"><div class="bd" style="display:block;padding-top:12px"><div class="row" id="vo"></div></div></div>
+<button style="width:100%" onclick="ex()">⬇ Télécharger le mix (WAV)</button>
+<p class="s" style="margin-top:10px">Astuce : l'Autotune fonctionne mieux sur une voix seule (a cappella).</p>
+<script>
+const $=s=>document.querySelector(s),AC=window.AudioContext||window.webkitAudioContext;
+const FX=[
+{id:'at',n:'Autotune',on:1,c:[{k:'scale',l:'Gamme',o:['Chromatique','Majeure','Mineure'],v:0},{k:'key',l:'Tonalité',o:['Do','Do#','Ré','Ré#','Mi','Fa','Fa#','Sol','Sol#','La','La#','Si'],v:0},{k:'amt',l:'Correction',min:0,max:100,v:70,u:'%'},{k:'spd',l:'Vitesse (ms) – bas = effet robot',min:1,max:200,v:25}]},
+{id:'eq',n:'EQ',on:1,c:[{k:'cut',l:'Low cut',min:20,max:200,v:80,u:' Hz'},{k:'lo',l:'Low',min:-12,max:12,s:.5,v:1,u:' dB'},{k:'mi',l:'Mid (présence)',min:-12,max:12,s:.5,v:1.5,u:' dB'},{k:'hi',l:'High',min:-12,max:12,s:.5,v:2,u:' dB'},{k:'ai',l:'Air',min:-12,max:12,s:.5,v:3,u:' dB'}]},
+{id:'cp',n:'Compressor',on:1,c:[{k:'thr',l:'Seuil',min:-60,max:0,v:-22,u:' dB'},{k:'rt',l:'Ratio',min:1,max:20,s:.5,v:3.5},{k:'att',l:'Attaque',min:1,max:100,v:12,u:' ms'},{k:'rel',l:'Relâche',min:20,max:800,v:160,u:' ms'},{k:'gain',l:'Gain de sortie',min:0,max:12,s:.5,v:3,u:' dB'}]},
+{id:'ds',n:'De-esser',on:1,c:[{k:'f',l:'Fréquence',min:4000,max:10000,s:100,v:6500,u:' Hz'},{k:'thr',l:'Seuil',min:-60,max:0,v:-32,u:' dB'},{k:'rt',l:'Force (ratio)',min:1,max:20,s:.5,v:5}]},
+{id:'rv',n:'Reverb',on:1,c:[{k:'size',l:'Taille',min:.5,max:5,s:.1,v:1.6,u:' s'},{k:'mix',l:'Mix',min:0,max:60,v:14,u:'%'}]},
+{id:'dl',n:'Delay',on:1,c:[{k:'t',l:'Temps',min:50,max:800,v:260,u:' ms'},{k:'fb',l:'Répétitions',min:0,max:80,v:28,u:'%'},{k:'mix',l:'Mix',min:0,max:60,v:12,u:'%'}]}];
+const S={vol:0};FX.forEach(f=>{S[f.id]={on:f.on};f.c.forEach(c=>S[f.id][c.k]=c.v)});
+let ctx,nodes,buf,tuned,tkey='',src,playing=false,t0=0,off=0,bypass=false,q=Promise.resolve();
+const on=id=>S[id].on&&!bypass,live=()=>nodes&&ap(nodes,ctx,false);
+function ch(id){live();if(id==='at')refresh()}
+FX.forEach(f=>{
+ const d=document.createElement('div');d.className='card';
+ const h=document.createElement('div');h.className='hd';
+ h.innerHTML=`<b>${f.n}</b><label class="sw"><input type="checkbox" ${f.on?'checked':''}><i></i></label>`;
+ const bd=document.createElement('div');bd.className='bd';
+ h.onclick=e=>{if(!e.target.closest('.sw'))d.classList.toggle('open')};
+ h.querySelector('input').onchange=e=>{S[f.id].on=e.target.checked?1:0;ch(f.id)};
+ f.c.forEach(c=>{const r=document.createElement('div');r.className='row';
+  if(c.o){r.innerHTML=`<span>${c.l}</span><select>${c.o.map((x,i)=>`<option value="${i}">${x}</option>`).join('')}</select>`;const s=r.querySelector('select');s.value=c.v;s.onchange=()=>{S[f.id][c.k]=+s.value;ch(f.id)}}
+  else{r.innerHTML=`<span>${c.l}<em>${c.v}${c.u||''}</em></span><input type="range" min="${c.min}" max="${c.max}" step="${c.s||1}" value="${c.v}">`;const i=r.querySelector('input'),e=r.querySelector('em');i.oninput=()=>{S[f.id][c.k]=+i.value;e.textContent=i.value+(c.u||'');live()};i.onchange=()=>ch(f.id)}
+  bd.append(r)});
+ d.append(h,bd);$('#fx').append(d)});
+$('#vo').innerHTML='<span>Volume de sortie<em>0 dB</em></span><input type="range" min="-12" max="6" step="0.5" value="0">';
+$('#vo input').oninput=e=>{S.vol=+e.target.value;$('#vo em').textContent=S.vol+' dB';live()};
+
+function mk(c){const n={},f=(t,fr,Q,g)=>{const x=c.createBiquadFilter();x.type=t;x.frequency.value=fr;if(Q!=null)x.Q.value=Q;if(g!=null)x.gain.value=g;return x};
+ n.in=c.createGain();n.hp=f('highpass',80,.7);n.lo=f('lowshelf',120,null,0);n.mi=f('peaking',2500,1,0);n.hi=f('highshelf',6000,null,0);n.ai=f('highshelf',12000,null,0);
+ n.in.connect(n.hp);n.hp.connect(n.lo);n.lo.connect(n.mi);n.mi.connect(n.hi);n.hi.connect(n.ai);
+ n.cp=c.createDynamicsCompressor();n.cp.knee.value=6;n.mk=c.createGain();n.ai.connect(n.cp);n.cp.connect(n.mk);
+ n.dl_=f('lowpass',6500,.707);n.dh=f('highpass',6500,.707);n.dc=c.createDynamicsCompressor();n.dc.knee.value=0;n.dc.attack.value=.002;n.dc.release.value=.05;n.dcg=c.createGain();n.ds=c.createGain();
+ n.mk.connect(n.dl_);n.mk.connect(n.dh);n.dh.connect(n.dc);n.dc.connect(n.dcg);n.dl_.connect(n.ds);n.dcg.connect(n.ds);
+ n.dry=c.createGain();n.ds.connect(n.dry);
+ n.cv=c.createConvolver();n.rg=c.createGain();n.ds.connect(n.cv);n.cv.connect(n.rg);
+ n.dy=c.createDelay(2);n.fb=c.createGain();n.fl=f('lowpass',3500,.7);n.dg=c.createGain();
+ n.ds.connect(n.dy);n.dy.connect(n.fl);n.fl.connect(n.fb);n.fb.connect(n.dy);n.fl.connect(n.dg);
+ n.ms=c.createGain();[n.dry,n.rg,n.dg].forEach(x=>x.connect(n.ms));
+ n.lim=c.createDynamicsCompressor();n.lim.threshold.value=-1;n.lim.knee.value=0;n.lim.ratio.value=20;n.lim.attack.value=.003;n.lim.release.value=.1;
+ n.ms.connect(n.lim);n.out=n.lim;return n}
+function mkIR(c,sz){const sr=c.sampleRate,L=Math.floor(sz*sr),b=c.createBuffer(2,L,sr);
+ for(let k=0;k<2;k++){const d=b.getChannelData(k);let v=0;for(let i=0;i<L;i++){v=v*.5+(Math.random()*2-1)*.5;d[i]=v*Math.pow(1-i/L,3)}}return b}
+function ap(n,c,imm){const set=(p,v)=>imm?p.value=v:p.setTargetAtTime(v,c.currentTime,.02);
+ let e=S.eq,o=on('eq');set(n.hp.frequency,o?e.cut:10);set(n.lo.gain,o?e.lo:0);set(n.mi.gain,o?e.mi:0);set(n.hi.gain,o?e.hi:0);set(n.ai.gain,o?e.ai:0);
+ e=S.cp;o=on('cp');let thr=o?e.thr:0,r=o?e.rt:1;
+ set(n.cp.threshold,thr);set(n.cp.ratio,r);set(n.cp.attack,e.att/1000);set(n.cp.release,e.rel/1000);
+ set(n.mk.gain,o?Math.pow(10,(e.gain+.6*thr*(1-1/r))/20):1);
+ e=S.ds;o=on('ds');thr=o?e.thr:0;r=o?e.rt:1;
+ set(n.dl_.frequency,e.f);set(n.dh.frequency,e.f);set(n.dc.threshold,thr);set(n.dc.ratio,r);set(n.dcg.gain,-Math.pow(10,.6*thr*(1-1/r)/20));
+ if(n.irS!==S.rv.size){n.cv.buffer=mkIR(c,S.rv.size);n.irS=S.rv.size}
+ set(n.rg.gain,on('rv')?S.rv.mix/100:0);
+ set(n.dy.delayTime,S.dl.t/1000);set(n.fb.gain,S.dl.fb/100);set(n.dg.gain,on('dl')?S.dl.mix/100:0);
+ set(n.ms.gain,Math.pow(10,S.vol/20))}
+
+async function autotune(b,p){
+ const sr=b.sampleRate,nc=b.numberOfChannels,len=b.length,ch=[];for(let i=0;i<nc;i++)ch.push(b.getChannelData(i));
+ const D=4,m=Math.floor(len/D),x=new Float32Array(m);
+ for(let i=0;i<m;i++){let s=0;for(let j=0;j<nc;j++){const a=ch[j],o=i*D;s+=a[o]+a[o+1]+a[o+2]+a[o+3]}x[i]=s/(nc*D)}
+ const sr2=sr/D,F=512,HOP=1024,hd=HOP/D,nf=Math.floor(len/HOP)+1,lmin=Math.floor(sr2/800),lmax=Math.ceil(sr2/80),midi=new Float32Array(nf).fill(NaN),nac=new Float32Array(lmax+2);
+ for(let f=0;f<nf;f++){
+  if(f%150==0){$('#st').textContent='Autotune : analyse '+Math.round(f/nf*50)+'%';await new Promise(r=>setTimeout(r))}
+  const s=f*hd-(F>>1);if(s<0||s+F+lmax+1>m)continue;
+  let e0=0;for(let i=0;i<F;i++)e0+=x[s+i]*x[s+i];if(e0/F<1e-5)continue;
+  let mx=0;for(let l=lmin;l<=lmax;l++){let r=0,e=0;for(let i=0;i<F;i++){const y=x[s+i+l];r+=x[s+i]*y;e+=y*y}nac[l]=r/Math.sqrt(e0*e+1e-9);if(nac[l]>mx)mx=nac[l]}
+  if(mx<.85)continue;
+  let L=0;for(let l=lmin+1;l<lmax;l++)if(nac[l]>=.93*mx&&nac[l]>=nac[l-1]&&nac[l]>=nac[l+1]){L=l;break}
+  if(!L)continue;
+  const a=nac[L-1],b2=nac[L],c=nac[L+1],d=(a-c)/(2*(a-2*b2+c)),lag=L+(isFinite(d)?d:0);
+  midi[f]=69+12*Math.log2(sr2/lag/440)}
+ const set=p.scale==0?[0,1,2,3,4,5,6,7,8,9,10,11]:p.scale==1?[0,2,4,5,7,9,11]:[0,2,3,5,7,8,10];
+ const snap=v=>{let b=v,bd=99;const r=Math.round(v);for(let n=r-7;n<=r+7;n++)if(set.includes(((n-p.key)%12+12)%12)){const d=Math.abs(n-v);if(d<bd){bd=d;b=n}}return b};
+ const amt=p.amt/100,al=1-Math.exp(-(HOP/sr)/(p.spd/1000)),st=new Float32Array(nf);let cur=0;
+ for(let f=0;f<nf;f++){if(!isNaN(midi[f]))cur+=((snap(midi[f])-midi[f])*amt-cur)*al;else cur*=.5;st[f]=cur}
+ const N=2048,H=512,w=new Float32Array(N);for(let j=0;j<N;j++)w[j]=(.5-.5*Math.cos(2*Math.PI*j/N))*.5;
+ const out=ch.map(()=>new Float32Array(len)),g0=-(N/H-1),g1=Math.ceil(len/H);
+ for(let g=g0;g<=g1;g++){
+  if(g%120==0){$('#st').textContent='Autotune : correction '+Math.round(50+(g-g0)/(g1-g0)*50)+'%';await new Promise(r=>setTimeout(r))}
+  const op=g*H,ce=op+N/2,fp=Math.min(Math.max(ce/HOP,0),nf-1),f0=Math.floor(fp),f1=Math.min(f0+1,nf-1),sm=st[f0]+(st[f1]-st[f0])*(fp-f0),r=Math.abs(sm)<.001?1:Math.pow(2,sm/12),s0=ce-N/2*r;
+  for(let c=0;c<nc;c++){const a=ch[c],y=out[c];
+   for(let j=0;j<N;j++){const o=op+j;if(o<0||o>=len)continue;const qq=s0+j*r,i0=Math.floor(qq);if(i0<0||i0>=len-1)continue;const fr=qq-i0;y[o]+=(a[i0]+(a[i0+1]-a[i0])*fr)*w[j]}}}
+ const ob=new AudioBuffer({length:len,numberOfChannels:nc,sampleRate:sr});out.forEach((y,c)=>ob.copyToChannel(y,c));return ob}
+
+async function _ens(){if(bypass||!S.at.on||!buf)return;const k=JSON.stringify(S.at);if(tuned&&tkey===k)return;tuned=await autotune(buf,S.at);tkey=k;$('#st').textContent=''}
+const ens=()=>q=q.then(_ens).catch(e=>{$('#st').textContent='Erreur : '+e.message});
+const cur=()=>(!bypass&&S.at.on&&tuned)?tuned:buf;
+const T=()=>playing?off+(ctx.currentTime-t0):off;
+function stopSrc(){if(src){src.onended=null;try{src.stop()}catch(e){}src.disconnect();src=null}}
+function start(){stopSrc();const b=cur();if(off>=b.duration-.05)off=0;src=ctx.createBufferSource();src.buffer=b;src.connect(nodes.in);
+ src.onended=()=>{playing=false;off=0;ui()};t0=ctx.currentTime;src.start(0,off);playing=true;ui()}
+function pause(){off=T();stopSrc();playing=false;ui()}
+async function tp(){if(!buf)return $('#st').textContent='Choisis d\'abord un son.';await ctx.resume();if(playing)return pause();await ens();start()}
+async function refresh(){if(!buf)return;const w=playing,p=T();if(w)pause();await ens();off=p;if(w)start()}
+async function tb(){bypass=!bypass;$('#ab').textContent=bypass?'Original':'Mixé';$('#ab').className=bypass?'':'g';live();await refresh()}
+const fm=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+function ui(){$('#pl').textContent=playing?'⏸ Pause':'▶ Lire';if(buf){const t=Math.min(T(),buf.duration);$('#sk').max=buf.duration;if(!$('#sk').dragging)$('#sk').value=t;$('#tm').textContent=fm(t)+' / '+fm(buf.duration)}}
+setInterval(ui,250);
+$('#sk').addEventListener('pointerdown',()=>$('#sk').dragging=1);
+$('#sk').addEventListener('change',e=>{$('#sk').dragging=0;off=+e.target.value;if(playing)start();else ui()});
+$('#f').onchange=async e=>{const fl=e.target.files[0];if(!fl)return;
+ try{if(!ctx){ctx=new AC();nodes=mk(ctx);nodes.out.connect(ctx.destination);ap(nodes,ctx,true)}
+  stopSrc();playing=false;off=0;tuned=null;tkey='';$('#st').textContent='Chargement…';$('#fn').textContent=fl.name;
+  buf=await ctx.decodeAudioData(await fl.arrayBuffer());$('#st').textContent='';ui()}
+ catch(err){$('#st').textContent='Fichier illisible, essaie un autre format.'}};
+function wav(ab){const ch=ab.numberOfChannels,len=ab.length,d=new DataView(new ArrayBuffer(44+len*ch*2)),w=(o,s)=>[...s].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');d.setUint32(4,36+len*ch*2,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,ch,true);d.setUint32(24,ab.sampleRate,true);d.setUint32(28,ab.sampleRate*ch*2,true);d.setUint16(32,ch*2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,len*ch*2,true);
+ const c=[];for(let i=0;i<ch;i++)c.push(ab.getChannelData(i));let o=44;
+ for(let i=0;i<len;i++)for(let j=0;j<ch;j++){const v=Math.max(-1,Math.min(1,c[j][i]));d.setInt16(o,v<0?v*32768:v*32767,true);o+=2}
+ return new Blob([d],{type:'audio/wav'})}
+async function ex(){if(!buf)return $('#st').textContent='Choisis d\'abord un son.';
+ const bk=bypass;bypass=false;await ens();
+ try{const b=(S.at.on&&tuned)?tuned:buf,sr=b.sampleRate,tail=(S.rv.on||S.dl.on)?3:.1;
+  $('#st').textContent='Rendu du mix…';
+  const oc=new OfflineAudioContext(2,b.length+Math.ceil(sr*tail),sr),n=mk(oc);n.out.connect(oc.destination);ap(n,oc,true);bypass=bk;
+  const s=oc.createBufferSource();s.buffer=b;s.connect(n.in);s.start();
+  const r=await oc.startRendering(),a=document.createElement('a');a.href=URL.createObjectURL(wav(r));a.download='mix-voxmix.wav';document.body.append(a);a.click();a.remove();$('#st').textContent='✅ Mix téléchargé'}
+ catch(e){bypass=bk;$('#st').textContent='Erreur export : '+e.message}}
+</script></body></html>
